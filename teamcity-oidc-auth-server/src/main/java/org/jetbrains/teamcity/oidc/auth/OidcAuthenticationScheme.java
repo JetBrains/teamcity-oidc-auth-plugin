@@ -1,5 +1,36 @@
 package org.jetbrains.teamcity.oidc.auth;
 
+import java.io.IOException;
+import java.net.URLEncoder;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+import javax.servlet.http.HttpServletRequest;
+import javax.servlet.http.HttpServletResponse;
+import javax.servlet.http.HttpSession;
+
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+import org.jetbrains.teamcity.oidc.OidcConstants;
+import org.jetbrains.teamcity.oidc.config.OidcClaimMappingSettings;
+import org.jetbrains.teamcity.oidc.config.OidcPluginSettings;
+import org.jetbrains.teamcity.oidc.config.OidcPluginSettingsStorage;
+import org.jetbrains.teamcity.oidc.oidc.OidcAuthException;
+import org.jetbrains.teamcity.oidc.oidc.OidcClient;
+import org.jetbrains.teamcity.oidc.oidc.OidcClientException;
+import org.jetbrains.teamcity.oidc.oidc.OidcDiscoveryDocument;
+import org.jetbrains.teamcity.oidc.oidc.OidcIdTokenClaims;
+import org.jetbrains.teamcity.oidc.oidc.OidcIdTokenValidator;
+import org.jetbrains.teamcity.oidc.oidc.OidcTokenResponse;
+import org.jetbrains.teamcity.oidc.oidc.OidcUserInfo;
+
 import jetbrains.buildServer.RootUrlHolder;
 import jetbrains.buildServer.controllers.interceptors.auth.HttpAuthenticationResult;
 import jetbrains.buildServer.controllers.interceptors.auth.HttpAuthenticationSchemeAdapter;
@@ -15,21 +46,6 @@ import jetbrains.buildServer.users.SUser;
 import jetbrains.buildServer.users.UserModelEx;
 import jetbrains.buildServer.users.impl.NewUserAccount;
 import jetbrains.buildServer.users.impl.UserEx;
-import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
-import org.jetbrains.teamcity.oidc.OidcConstants;
-import org.jetbrains.teamcity.oidc.config.OidcClaimMappingSettings;
-import org.jetbrains.teamcity.oidc.config.OidcPluginSettings;
-import org.jetbrains.teamcity.oidc.config.OidcPluginSettingsStorage;
-import org.jetbrains.teamcity.oidc.oidc.*;
-
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
-import javax.servlet.http.HttpSession;
-import java.io.IOException;
-import java.net.URLEncoder;
-import java.util.*;
-import java.util.stream.Collectors;
 
 public class OidcAuthenticationScheme extends HttpAuthenticationSchemeAdapter {
 
@@ -164,8 +180,11 @@ public class OidcAuthenticationScheme extends HttpAuthenticationSchemeAdapter {
         // 5. Validate ID token
         String jwksUri = resolveJwksUri(settings);
         String nonce = stateManager.consumeNonce(session);
+        OidcDiscoveryDocument discovery = oidcClient.fetchDiscoveryDocument(settings.getIssuerUrl());
+        String expectedIssuer = (discovery != null && discovery.getIssuer() != null)
+                ? discovery.getIssuer() : settings.getIssuerUrl();
         OidcIdTokenClaims idTokenClaims = tokenValidator.validateAndDecode(
-                rawIdToken, jwksUri, settings.getIssuerUrl(),
+                rawIdToken, jwksUri, expectedIssuer,
                 settings.getClientId(), nonce, settings.getTokenClockSkewSeconds());
 
         // 6. Optionally fetch userinfo for supplemental claims
